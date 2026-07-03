@@ -1,0 +1,163 @@
+backend/
+├── src/
+│   │
+│   ├── api/                           # HTTP layer — routes, middleware, validators only
+│   │   ├── middleware/
+│   │   │   ├── auth.middleware.ts         # JWT validation
+│   │   │   ├── tenant.middleware.ts       # Resolve tenant from JWT/header
+│   │   │   ├── rateLimiter.middleware.ts  # Per-tenant rate limiting
+│   │   │   ├── requestId.middleware.ts    # Attach correlation ID to every request
+│   │   │   └── errorHandler.middleware.ts # Global error boundary — catches everything
+│   │   │
+│   │   ├── routes/
+│   │   │   ├── index.ts                   # Route registry — mounts all routers
+│   │   │   ├── webhook.routes.ts          # POST /webhook/whatsapp, GET /webhook/whatsapp
+│   │   │   ├── health.routes.ts           # GET /health, GET /health/ready, GET /health/live
+│   │   │   ├── tenant.routes.ts           # CRUD for tenant management (admin)
+│   │   │   ├── rule.routes.ts             # CRUD for per-tenant rules (dashboard)
+│   │   │   └── auth.routes.ts             # POST /auth/login, POST /auth/refresh
+│   │   │
+│   │   └── validators/
+│   │       ├── webhook.validator.ts       # Zod schema for Meta webhook payload shape
+│   │       ├── tenant.validator.ts        # Zod schema for tenant creation/update
+│   │       └── rule.validator.ts          # Zod schema for rule creation/update
+│   │
+│   ├── modules/                       # Business logic — one folder per domain
+│   │   │
+│   │   ├── webhook/
+│   │   │   ├── webhook.controller.ts      # Handles HTTP — validates sig, enqueues, returns 200
+│   │   │   ├── webhook.service.ts         # Orchestrates: normalize → validate → enqueue
+│   │   │   ├── webhook.normalizer.ts      # Transforms raw Meta payload → internal MessageEvent
+│   │   │   ├── webhook.signature.ts       # HMAC-SHA256 verification against verify token
+│   │   │   └── webhook.types.ts           # Types for raw Meta payload, normalized event
+│   │   │
+│   │   ├── messaging/
+│   │   │   ├── messaging.pipeline.ts      # Orchestrator: the full process-one-message flow
+│   │   │   ├── messaging.processor.ts     # Queue worker entry point — called per job
+│   │   │   ├── messaging.deduplicator.ts  # Check + store message IDs (Redis → PG fallback)
+│   │   │   ├── messaging.router.ts        # Decides: rule engine or AI engine based on tenant tier
+│   │   │   └── messaging.types.ts         # IncomingMessage, ProcessingContext, EngineResponse
+│   │   │
+│   │   ├── tenants/
+│   │   │   ├── tenant.service.ts          # Business logic for tenant operations
+│   │   │   ├── tenant.repository.ts       # All DB queries scoped to tenants table
+│   │   │   ├── tenant.cache.ts            # Redis cache wrapper for tenant lookups
+│   │   │   └── tenant.types.ts            # Tenant, TenantTier enum, TenantConfig
+│   │   │
+│   │   ├── sessions/
+│   │   │   ├── session.service.ts         # Get or create session per (tenant, customer_phone)
+│   │   │   ├── session.repository.ts      # DB queries — always filtered by client_id
+│   │   │   └── session.types.ts           # Session, SessionState, ConversationContext
+│   │   │
+│   │   ├── conversations/
+│   │   │   ├── conversation.service.ts    # Persist messages in/out, retrieve history
+│   │   │   ├── conversation.repository.ts # DB queries for messages table
+│   │   │   └── conversation.types.ts      # Message, MessageDirection, MessageStatus
+│   │   │
+│   │   └── auth/
+│   │       ├── auth.service.ts            # Login, token generation, refresh logic
+│   │       ├── auth.repository.ts         # User/credential lookups
+│   │       └── auth.types.ts              # JWTPayload, AuthContext
+│   │
+│   ├── engines/                       # Message processing engines — isolated, testable
+│   │   │
+│   │   ├── rule-engine/
+│   │   │   ├── rule.engine.ts             # Entry point — evaluate rules for a message
+│   │   │   ├── rule.evaluator.ts          # Pattern matching logic (keyword, regex, intent)
+│   │   │   ├── rule.loader.ts             # Loads tenant rules from DB with cache layer
+│   │   │   ├── rule.repository.ts         # DB queries for rules table (tenant-scoped)
+│   │   │   ├── rule.types.ts              # Rule, RuleTriggerType, RuleAction, RuleResult
+│   │   │   └── README.md                  # Documents rule evaluation order, priority, fallback
+│   │   │
+│   │   └── ai-engine/
+│   │       ├── ai.engine.ts               # Entry point — build prompt, call provider, parse
+│   │       ├── ai.promptBuilder.ts        # Assembles system prompt from tenant config + history
+│   │       ├── ai.provider.ts             # Provider interface (swap OpenAI/Anthropic easily)
+│   │       ├── ai.responseParser.ts       # Extracts clean text response from LLM output
+│   │       └── ai.types.ts                # AIRequest, AIResponse, ProviderConfig
+│   │
+│   ├── integrations/                  # External API clients — always behind an interface
+│   │   │
+│   │   ├── whatsapp/
+│   │   │   ├── whatsapp.client.ts         # Axios HTTP client configured for Meta Graph API
+│   │   │   ├── whatsapp.sender.ts         # sendTextMessage(), sendTemplateMessage()
+│   │   │   ├── whatsapp.types.ts          # OutboundMessage, SendResult, MediaMessage
+│   │   │   └── whatsapp.constants.ts      # API version, base URL, timeout values
+│   │   │
+│   │   └── openai/                    # [FUTURE - v2 premium feature]
+│   │       ├── openai.client.ts
+│   │       └── openai.types.ts
+│   │
+│   ├── infrastructure/                # Cross-cutting technical concerns
+│   │   │
+│   │   ├── database/
+│   │   │   ├── prisma.client.ts           # Singleton Prisma client with connection pooling
+│   │   │   └── prisma.health.ts           # DB liveness check for /health/ready
+│   │   │
+│   │   ├── queue/
+│   │   │   ├── queue.manager.ts           # BullMQ queue setup, job options, retry policy
+│   │   │   ├── queue.worker.ts            # BullMQ worker — consumes jobs, calls pipeline
+│   │   │   ├── queue.types.ts             # MessageJob payload type
+│   │   │   └── queue.health.ts            # Queue liveness check
+│   │   │
+│   │   ├── cache/
+│   │   │   ├── cache.manager.ts           # Redis client with graceful fallback behavior
+│   │   │   ├── cache.keys.ts              # Centralized cache key builders (no magic strings)
+│   │   │   └── cache.health.ts            # Redis liveness check (non-blocking)
+│   │   │
+│   │   └── logger/
+│   │       ├── logger.ts                  # Pino logger — structured JSON, correlation ID aware
+│   │       └── logger.types.ts            # LogContext, LogLevel
+│   │
+│   ├── config/
+│   │   ├── app.config.ts                  # Server port, env, NODE_ENV guard
+│   │   ├── database.config.ts             # PostgreSQL connection string, pool size
+│   │   ├── queue.config.ts                # BullMQ job options, retry backoff, concurrency
+│   │   ├── whatsapp.config.ts             # Meta app credentials, phone number ID, verify token
+│   │   └── ai.config.ts                   # AI provider key, model, token limits
+│   │
+│   ├── utils/
+│   │   ├── crypto.utils.ts                # HMAC, hash functions
+│   │   ├── retry.utils.ts                 # Exponential backoff helper for external calls
+│   │   ├── errors.ts                      # AppError, NotFoundError, TenantNotFoundError, etc.
+│   │   └── constants.ts                   # TenantTier enum, MessageDirection, global constants
+│   │
+│   ├── types/
+│   │   └── index.ts                       # Shared types exported for cross-module use
+│   │
+│   └── app.ts                             # Express app factory (no side-effects at import)
+│
+├── prisma/
+│   ├── schema.prisma                      # Single source of truth for all DB tables
+│   └── migrations/                        # Auto-generated migration history
+│
+├── tests/
+│   ├── unit/
+│   │   ├── engines/
+│   │   │   ├── rule.engine.test.ts
+│   │   │   └── ai.engine.test.ts
+│   │   ├── modules/
+│   │   │   ├── messaging.deduplicator.test.ts
+│   │   │   └── webhook.signature.test.ts
+│   │   └── utils/
+│   │       └── errors.test.ts
+│   │
+│   ├── integration/
+│   │   ├── webhook.integration.test.ts    # Full webhook → queue → processor flow
+│   │   └── tenant.integration.test.ts     # Tenant isolation verification
+│   │
+│   └── fixtures/
+│       ├── meta.webhook.payload.ts        # Realistic Meta payload samples
+│       └── tenant.fixtures.ts             # Test tenant data
+│
+├── scripts/
+│   ├── seed.ts                            # Dev seed: creates test tenants + rules
+│   └── healthcheck.ts                     # Production healthcheck script for PM2
+│
+├── .env.example                           # All required env vars documented, no secrets
+├── .env                                   # Gitignored
+├── .gitignore
+├── tsconfig.json
+├── package.json
+├── nodemon.json                           # Dev hot-reload config
+└── ecosystem.config.js                    # PM2 production process config
